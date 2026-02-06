@@ -2,13 +2,29 @@ import { Injectable } from '@angular/core';
 import jsPDF from 'jspdf';
 import { GradingResult, Student, Exam } from '../models';
 
+/**
+ * Service responsible for generating PDF reports of grading results.
+ * Uses jsPDF to create a professional-looking report card.
+ */
 @Injectable({
     providedIn: 'root'
 })
 export class PdfService {
 
+    /**
+     * Generates and downloads a PDF report for a student's graded submission.
+     * The PDF includes:
+     * - Header with branding and date
+     * - Score card with percentage and progress bar
+     * - Overall performance summary
+     * - Detailed question-by-question breakdown
+     * - Footer with page numbers
+     *
+     * @param student The student object
+     * @param exam The exam object
+     * @param result The grading result containing scores and feedback
+     */
     generateReport(student: Student, exam: Exam, result: GradingResult): void {
-        console.log('📄 PDF Generation Data (JSON):', result); // DEBUG: Log JSON during PDF download
         const doc = new jsPDF();
         const pageWidth = doc.internal.pageSize.width;
         const pageHeight = doc.internal.pageSize.height;

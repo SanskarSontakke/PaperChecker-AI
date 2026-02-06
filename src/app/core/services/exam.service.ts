@@ -2,12 +2,22 @@ import { Injectable, inject } from '@angular/core';
 import { SupabaseService } from './supabase.service';
 import { Exam, CreateExamDto } from '../models';
 
+/**
+ * Service for managing Exam entities.
+ * Handles CRUD operations, file uploads (question papers/answer keys),
+ * and statistics (graded counts).
+ */
 @Injectable({
     providedIn: 'root'
 })
 export class ExamService {
     private supabase = inject(SupabaseService);
 
+    /**
+     * Fetches all exams for a specific class.
+     * Includes statistics: total students in class and number of graded submissions.
+     * @param classId The UUID of the class
+     */
     async getExamsByClass(classId: string): Promise<Exam[]> {
         const { data, error } = await this.supabase.client
             .from('exams')
@@ -45,6 +55,10 @@ export class ExamService {
         return examsWithCounts;
     }
 
+    /**
+     * Fetches a single exam by ID.
+     * @param id The UUID of the exam
+     */
     async getExamById(id: string): Promise<Exam | null> {
         const { data, error } = await this.supabase.client
             .from('exams')
@@ -60,6 +74,10 @@ export class ExamService {
         return data as Exam;
     }
 
+    /**
+     * Creates a new exam.
+     * @param dto Data for creating the exam
+     */
     async createExam(dto: CreateExamDto): Promise<Exam> {
         const { data, error } = await this.supabase.client
             .from('exams')
@@ -80,6 +98,13 @@ export class ExamService {
         return { ...(data as Exam), graded_count: 0, total_students: 0 };
     }
 
+    /**
+     * Uploads a question paper PDF for an exam.
+     * Updates the exam record with the public URL of the uploaded file.
+     * @param examId The UUID of the exam
+     * @param file The PDF file
+     * @returns The public URL of the uploaded file
+     */
     async uploadQuestionPaper(examId: string, file: File): Promise<string> {
         const path = `question-papers/${examId}/${file.name}`;
 
@@ -105,6 +130,13 @@ export class ExamService {
         return publicUrl;
     }
 
+    /**
+     * Uploads an answer key PDF for an exam.
+     * Updates the exam record with the public URL of the uploaded file.
+     * @param examId The UUID of the exam
+     * @param file The PDF file
+     * @returns The public URL of the uploaded file
+     */
     async uploadAnswerKey(examId: string, file: File): Promise<string> {
         const path = `answer-keys/${examId}/${file.name}`;
 
@@ -130,6 +162,10 @@ export class ExamService {
         return publicUrl;
     }
 
+    /**
+     * Deletes an exam by ID.
+     * @param id The UUID of the exam
+     */
     async deleteExam(id: string): Promise<void> {
         const { error } = await this.supabase.client
             .from('exams')

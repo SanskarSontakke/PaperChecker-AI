@@ -17,6 +17,52 @@ PaperChecker is a modern, high-performance web application designed to streamlin
 
 ---
 
+## 🏗️ Architecture
+
+PaperChecker follows a modern serverless architecture:
+
+1.  **Frontend (Angular 18)**:
+    -   Handles user interaction, file uploads, and state management (Signals).
+    -   Communicates directly with Supabase for data persistence and real-time updates.
+2.  **Backend (Supabase)**:
+    -   **PostgreSQL**: Stores relational data (Classes, Students, Exams, Submissions).
+    -   **Storage**: Securely hosts PDF files (Question Papers, Answer Keys, Student Submissions).
+    -   **Auth**: Manages teacher authentication (via Google OAuth).
+    -   **Realtime**: Pushes grading status updates to the frontend instantly.
+3.  **AI Orchestration (Supabase Edge Functions)**:
+    -   **`grade-submission`**: A Deno-based serverless function that acts as the bridge between the database and the AI model.
+    -   It fetches the submission and answer key, constructs a prompt, and sends it to the Gemini API.
+4.  **AI Engine (Google Gemini)**:
+    -   Analyzes the student's answer sheet text against the answer key.
+    -   Returns a structured JSON response with marks, feedback, and analysis.
+
+---
+
+## 📂 Project Structure
+
+```
+src/
+├── app/
+│   ├── core/               # Core singleton services, guards, and models
+│   │   ├── guards/         # Route guards (Auth, Public)
+│   │   ├── models/         # TypeScript interfaces (Data Models)
+│   │   └── services/       # Business logic (Supabase, Grading, PDF, etc.)
+│   ├── features/           # Feature modules (Lazy loaded)
+│   │   ├── auth/           # Login components
+│   │   ├── classes/        # Class management
+│   │   ├── dashboard/      # Main teacher dashboard
+│   │   └── exams/          # Exam creation and grading views
+│   └── shared/             # Reusable UI components
+├── environments/           # Environment configuration (API keys)
+└── assets/                 # Static assets (images, fonts)
+supabase/
+├── functions/              # Edge Functions source code
+│   └── grade-submission/   # AI Grading logic
+└── migrations/             # Database schema definitions
+```
+
+---
+
 ## 🛠️ Tech Stack
 
 - **Frontend**: [Angular 18](https://angular.dev/) (Signals, Standalone Components, SCSS)
@@ -45,13 +91,15 @@ npm install
 ```
 
 ### 2. Environment Configuration
-Create a `src/environments/environment.ts` (and `.prod.ts`) with your Supabase credentials:
+Create a `src/environments/environment.ts` (and `.prod.ts` for production) with your Supabase credentials:
+
 ```typescript
 export const environment = {
   production: false,
-  supabaseUrl: 'YOUR_SUPABASE_URL',
-  supabaseKey: 'YOUR_SUPABASE_ANON_KEY',
-  geminiApiKey: 'YOUR_GEMINI_API_KEY'
+  supabase: {
+    url: 'YOUR_SUPABASE_URL',
+    anonKey: 'YOUR_SUPABASE_ANON_KEY'
+  }
 };
 ```
 
@@ -62,7 +110,7 @@ export const environment = {
   ```bash
   supabase functions deploy grade-submission
   ```
-- Set secret for Edge Function:
+- Set secret for Edge Function (Critical for AI to work):
   ```bash
   supabase secrets set GEMINI_API_KEY=your_api_key
   ```
@@ -85,4 +133,3 @@ Run `ng serve` for a dev server. Navigate to `http://localhost:4200/`. The appli
 ## 🔨 Build
 
 Run `ng build` to build the project. The build artifacts will be stored in the `dist/` directory.
-

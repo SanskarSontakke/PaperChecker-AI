@@ -2,12 +2,21 @@ import { Injectable, inject } from '@angular/core';
 import { SupabaseService } from './supabase.service';
 import { Class, CreateClassDto } from '../models';
 
+/**
+ * Service for managing Class entities.
+ * Handles CRUD operations for classes and related student counts.
+ */
 @Injectable({
     providedIn: 'root'
 })
 export class ClassService {
     private supabase = inject(SupabaseService);
 
+    /**
+     * Fetches all classes, ordered by creation date (newest first).
+     * Also fetches the student count for each class efficiently.
+     * @returns Promise resolving to an array of Class objects with student counts.
+     */
     async getClasses(): Promise<Class[]> {
         const { data, error } = await this.supabase.client
             .from('classes')
@@ -36,6 +45,11 @@ export class ClassService {
         return classesWithCounts;
     }
 
+    /**
+     * Fetches a single class by its ID.
+     * Includes the student count.
+     * @param id The UUID of the class
+     */
     async getClassById(id: string): Promise<Class | null> {
         const { data, error } = await this.supabase.client
             .from('classes')
@@ -61,6 +75,10 @@ export class ClassService {
         };
     }
 
+    /**
+     * Creates a new class for the current teacher.
+     * @param dto Data for creating the class
+     */
     async createClass(dto: CreateClassDto): Promise<Class> {
         const user = this.supabase.user();
         if (!user) throw new Error('Not authenticated');
@@ -83,6 +101,11 @@ export class ClassService {
         return { ...(data as Class), student_count: 0 };
     }
 
+    /**
+     * Deletes a class by ID.
+     * Note: Database constraints (CASCADE) should handle related data deletion.
+     * @param id The UUID of the class to delete
+     */
     async deleteClass(id: string): Promise<void> {
         const { error } = await this.supabase.client
             .from('classes')

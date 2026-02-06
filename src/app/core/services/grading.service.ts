@@ -6,6 +6,11 @@ import { RealtimeChannel } from '@supabase/supabase-js';
 
 export type GradingState = 'idle' | 'uploading' | 'processing' | 'complete' | 'error';
 
+/**
+ * Service responsible for handling the grading lifecycle.
+ * Manages file uploads, invoking the AI grading Edge Function,
+ * and listening for real-time status updates.
+ */
 @Injectable({
     providedIn: 'root'
 })
@@ -20,12 +25,18 @@ export class GradingService {
     private readonly RATE_WINDOW_MS = 60000;
 
     // State signals
+    /** Current state of the grading process */
     gradingState = signal<GradingState>('idle');
+    /** Human-readable progress message */
     gradingProgress = signal<string>('');
 
     // Active subscriptions
     private activeChannels: Map<string, RealtimeChannel> = new Map();
 
+    /**
+     * Fetches all submissions for a given exam.
+     * @param examId The ID of the exam
+     */
     async getSubmissionsByExam(examId: string): Promise<Submission[]> {
         const { data, error } = await this.supabase.client
             .from('submissions')
@@ -35,6 +46,11 @@ export class GradingService {
         return (data || []) as Submission[];
     }
 
+    /**
+     * Fetches a specific submission for a student and exam.
+     * @param examId The ID of the exam
+     * @param studentId The ID of the student
+     */
     async getSubmissionForStudent(examId: string, studentId: string): Promise<Submission | null> {
         const { data, error } = await this.supabase.client
             .from('submissions')
@@ -46,6 +62,10 @@ export class GradingService {
         return data as Submission | null;
     }
 
+    /**
+     * Internal rate limiter check.
+     * Resets the counter if the time window has passed.
+     */
     private checkRateLimit(): boolean {
         const now = Date.now();
         if (now - this.lastResetTime() > this.RATE_WINDOW_MS) {
@@ -60,6 +80,17 @@ export class GradingService {
     /**
      * Queue a submission for grading via Edge Function.
      * This is non-blocking - the grading happens in the background.
+     *
+     * 1. Checks rate limit.
+     * 2. Uploads the file to Supabase Storage.
+     * 3. Creates a 'processing' submission record.
+     * 4. Invokes the 'grade-submission' Edge Function.
+     *
+     * @param examId ID of the exam
+     * @param studentId ID of the student
+     * @param studentName Name of the student (for AI context)
+     * @param className Name of the class (for AI context)
+     * @param submissionFile The PDF file to grade
      */
     async queueGrading(
         examId: string,
@@ -171,7 +202,11 @@ export class GradingService {
 
     /**
      * Subscribe to real-time updates for a specific submission.
+     * Used to update the UI when grading completes.
      * Returns a cleanup function to unsubscribe.
+     * @param examId Exam ID
+     * @param studentId Student ID
+     * @param onUpdate Callback function when an update occurs
      */
     subscribeToSubmission(
         examId: string,
@@ -221,7 +256,7 @@ export class GradingService {
 
     /**
      * Subscribe to all submission updates for an exam.
-     * Useful for showing live status in the student list.
+     * Useful for showing live status in the student list (e.g., class dashboard).
      */
     subscribeToExamSubmissions(
         examId: string,
@@ -264,6 +299,7 @@ export class GradingService {
 
     /**
      * Poll for submission status (fallback if realtime doesn't work).
+     * @deprecated Realtime subscriptions are preferred.
      */
     async pollSubmissionStatus(
         examId: string,
@@ -285,12 +321,15 @@ export class GradingService {
     }
 
     /**
-     * Get the grading result from a submission.
+     * Helper to extract the AI grading result from a submission object.
      */
     getResultFromSubmission(submission: Submission): GradingResult | null {
         return submission.ai_response;
     }
 
+    /**
+     * Resets the local grading state signals to 'idle'.
+     */
     resetState(): void {
         this.gradingState.set('idle');
         this.gradingProgress.set('');
@@ -298,6 +337,7 @@ export class GradingService {
 
     /**
      * Clean up all active subscriptions.
+     * Should be called when the component is destroyed.
      */
     cleanupSubscriptions(): void {
         this.activeChannels.forEach((channel) => {
@@ -306,6 +346,10 @@ export class GradingService {
         this.activeChannels.clear();
     }
 
+    /**
+     * Resets a submission to 'pending' state, clearing previous results.
+     * Useful for re-grading.
+     */
     async resetSubmissionStatus(examId: string, studentId: string): Promise<void> {
         try {
             const { error } = await this.supabase.client

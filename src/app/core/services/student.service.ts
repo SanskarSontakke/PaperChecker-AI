@@ -2,12 +2,20 @@ import { Injectable, inject } from '@angular/core';
 import { SupabaseService } from './supabase.service';
 import { Student, CreateStudentDto } from '../models';
 
+/**
+ * Service for managing Student entities.
+ * Handles CRUD operations for students within a class.
+ */
 @Injectable({
     providedIn: 'root'
 })
 export class StudentService {
     private supabase = inject(SupabaseService);
 
+    /**
+     * Fetches all students in a specific class, ordered by roll number.
+     * @param classId The UUID of the class
+     */
     async getStudentsByClass(classId: string): Promise<Student[]> {
         const { data, error } = await this.supabase.client
             .from('students')
@@ -23,6 +31,10 @@ export class StudentService {
         return (data || []) as Student[];
     }
 
+    /**
+     * Fetches a single student by ID.
+     * @param id The UUID of the student
+     */
     async getStudentById(id: string): Promise<Student | null> {
         const { data, error } = await this.supabase.client
             .from('students')
@@ -38,6 +50,12 @@ export class StudentService {
         return data as Student;
     }
 
+    /**
+     * Creates a new student.
+     * Checks for duplicate roll numbers within the class before creating.
+     * @param dto Data for creating the student
+     * @throws Error if a student with the same roll number exists in the class
+     */
     async createStudent(dto: CreateStudentDto): Promise<Student> {
         // Check for duplicate roll number
         const { data: existing } = await this.supabase.client
@@ -69,6 +87,11 @@ export class StudentService {
         return data as Student;
     }
 
+    /**
+     * Updates an existing student record.
+     * @param id The UUID of the student
+     * @param updates Partial object containing fields to update
+     */
     async updateStudent(id: string, updates: Partial<CreateStudentDto>): Promise<Student> {
         const { data, error } = await this.supabase.client
             .from('students')
@@ -85,6 +108,10 @@ export class StudentService {
         return data as Student;
     }
 
+    /**
+     * Deletes a student by ID.
+     * @param id The UUID of the student
+     */
     async deleteStudent(id: string): Promise<void> {
         const { error } = await this.supabase.client
             .from('students')

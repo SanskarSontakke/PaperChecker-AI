@@ -2,6 +2,10 @@ import { Injectable, signal, computed } from '@angular/core';
 import { createClient, SupabaseClient, User, Session } from '@supabase/supabase-js';
 import { environment } from '../../../environments/environment';
 
+/**
+ * Service to handle Supabase initialization, authentication, and client access.
+ * Manages the global authentication state using Angular Signals.
+ */
 @Injectable({
     providedIn: 'root'
 })
@@ -14,9 +18,13 @@ export class SupabaseService {
     private _loading = signal<boolean>(true);
 
     // Public computed signals
+    /** Current auth session, or null if not authenticated */
     session = computed(() => this._session());
+    /** Current logged-in user, or null */
     user = computed(() => this._user());
+    /** Boolean indicating if a user is currently authenticated */
     isAuthenticated = computed(() => !!this._session());
+    /** Loading state for the initial session check */
     loading = computed(() => this._loading());
 
     constructor() {
@@ -52,10 +60,18 @@ export class SupabaseService {
         });
     }
 
+    /**
+     * Exposes the underlying Supabase client instance.
+     * Use this for direct database queries, storage access, etc.
+     */
     get client(): SupabaseClient {
         return this.supabase;
     }
 
+    /**
+     * Initiates the OAuth sign-in flow with Google.
+     * Redirects the user to the Google login page.
+     */
     async signInWithGoogle(): Promise<void> {
         const { error } = await this.supabase.auth.signInWithOAuth({
             provider: 'google',
@@ -70,6 +86,9 @@ export class SupabaseService {
         }
     }
 
+    /**
+     * Signs out the current user.
+     */
     async signOut(): Promise<void> {
         const { error } = await this.supabase.auth.signOut();
         if (error) {
@@ -78,6 +97,11 @@ export class SupabaseService {
         }
     }
 
+    /**
+     * Upserts the teacher record in the database upon successful login.
+     * Ensures the local user data is synced with the 'teachers' table.
+     * @param user The Supabase user object
+     */
     private async upsertTeacher(user: User): Promise<void> {
         const { error } = await this.supabase
             .from('teachers')
