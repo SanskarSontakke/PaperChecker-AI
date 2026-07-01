@@ -1,9 +1,8 @@
 // Supabase Edge Function: grade-submission
-// Processes PDF submissions using Gemini AI for grading
+// Processes PDF submissions using NVIDIA AI for grading
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
-import { GoogleGenerativeAI } from "https://esm.sh/@google/generative-ai@0.24.0";
 
 // Types
 interface GradingRequest {
@@ -61,20 +60,13 @@ function getSupabaseClient() {
     );
 }
 
-// Initialize Gemini AI
-function getGeminiModel() {
-    const apiKey = Deno.env.get("GEMINI_API_KEY");
+// Initialize NVIDIA API
+function getNvdiaApiKey() {
+    const apiKey = Deno.env.get("NVIDIA_API_KEY");
     if (!apiKey) {
-        throw new Error("GEMINI_API_KEY not configured");
+        throw new Error("NVIDIA_API_KEY not configured");
     }
-    const genAI = new GoogleGenerativeAI(apiKey);
-    return genAI.getGenerativeModel({
-        model: "gemma-3-12b-it",
-        generationConfig: {
-            temperature: 0.0,
-            responseMimeType: "application/json",
-        }
-    });
+    return apiKey;
 }
 
 // Helper to convert ArrayBuffer to Base64 efficiently
@@ -186,6 +178,88 @@ function buildPrompt(
             }
         ]
     }`;
+}
+
+// Call NVIDIA API with multimodal support
+async function callNvidiaApi(
+    prompt: string,
+    pdfBase64: string,
+    answerKeyBase64: string | null,
+    apiKey: string
+): Promise<string> {
+    const endpoint = "https://integrate.api.nvidia.com/v1/chat/completions";
+
+    // Build the message with images
+    const messageContent: Array<{
+        type: string;
+        text?: string;
+        image_url?: { url: string };
+    }> = [
+        {
+            type: "text",
+            text: prompt + "\n\n=== STUDENT ANSWER SHEET (embedded below) ===",
+        },
+        {
+            type: "image_url",
+            image_url: {
+                url: `data:application/pdf;base64,${pdfBase64}`,
+            },
+        },
+    ];
+
+    // Add answer key if available
+    if (answerKeyBase64) {
+        messageContent.push({
+            type: "text",
+            text: "\n\n=== ANSWER KEY (embedded below) ===",
+        });
+        messageContent.push({
+            type: "image_url",
+            image_url: {
+                url: `data:application/pdf;base64,${answerKeyBase64}`,
+            },
+        });
+    }
+
+    const payload = {
+        model: "meta/llama-3.1-120b-instruct",
+        messages: [
+            {
+                role: "user",
+                content: messageContent,
+            },
+        ],
+        temperature: 0.0,
+        max_tokens: 4096,
+        top_p: 0.7,
+    };
+
+    const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+        const errorData = await response.text();
+        throw new Error(
+            `NVIDIA API error: ${response.status} - ${errorData}`
+        );
+    }
+
+    const data = await response.json() as {
+        choices?: Array<{ message?: { content: string } }>;
+    };
+    const responseText = data.choices?.[0]?.message?.content || "";
+
+    if (!responseText) {
+        throw new Error("Empty response from NVIDIA API");
+    }
+
+    return responseText;
 }
 
 // Parse AI response to GradingResult
@@ -385,11 +459,15 @@ Deno.serve(async (req) => {
             }
         }
 
-        // Call Gemini API
-        console.log("Calling Gemini API for grading...");
-        const model = getGeminiModel();
-        const result = await model.generateContent(parts);
-        const responseText = result.response.text();
+        // Call NVIDIA API
+        console.log("Calling NVIDIA API for grading...");
+        const apiKey = getNvdiaApiKey();
+        const responseText = await callNvidiaApi(
+            prompt,
+            pdfBase64,
+            exam.answer_key_url ? await fetchAnswerKeyAsBase64(exam.answer_key_url) : null,
+            apiKey
+        );
 
         console.log("AI response received, parsing results...");
 

@@ -3,7 +3,7 @@
 export const environment = {
     production: true,
     supabase: {
-        url: 'YOUR_SUPABASE_URL',
-        anonKey: 'YOUR_SUPABASE_ANON_KEY'
+        url: 'https://kowgbcqwpavfziijgbbf.supabase.co',
+        anonKey: 'sb_publishable_iyBOZ7vETXjHE53I8bkZ_Q_YsrsnWeO'
     }
 };

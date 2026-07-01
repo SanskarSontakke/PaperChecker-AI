@@ -69,6 +69,36 @@ export class SupabaseService {
     }
 
     /**
+     * Sign in with email and password
+     */
+    async signIn(email: string, password: string): Promise<void> {
+        const { error } = await this.supabase.auth.signInWithPassword({
+            email,
+            password
+        });
+
+        if (error) {
+            console.error('Error signing in:', error);
+            throw error;
+        }
+    }
+
+    /**
+     * Sign up with email and password
+     */
+    async signUp(email: string, password: string): Promise<void> {
+        const { error } = await this.supabase.auth.signUp({
+            email,
+            password
+        });
+
+        if (error) {
+            console.error('Error signing up:', error);
+            throw error;
+        }
+    }
+
+    /**
      * Initiates the OAuth sign-in flow with Google.
      * Redirects the user to the Google login page.
      */
