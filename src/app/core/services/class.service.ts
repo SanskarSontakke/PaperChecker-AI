@@ -58,6 +58,7 @@ export class ClassService {
             .single();
 
         if (error) {
+            if (error.code === 'PGRST116') return null;
             console.error('Error fetching class:', error);
             throw error;
         }

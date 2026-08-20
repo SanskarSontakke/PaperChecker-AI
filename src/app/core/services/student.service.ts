@@ -33,6 +33,7 @@ export class StudentService {
 
     /**
      * Fetches a single student by ID.
+     * Returns null if no matching student exists (rather than throwing).
      * @param id The UUID of the student
      */
     async getStudentById(id: string): Promise<Student | null> {
@@ -43,6 +44,7 @@ export class StudentService {
             .single();
 
         if (error) {
+            if (error.code === 'PGRST116') return null;
             console.error('Error fetching student:', error);
             throw error;
         }
@@ -52,7 +54,10 @@ export class StudentService {
 
     /**
      * Creates a new student.
-     * Checks for duplicate roll numbers within the class before creating.
+     * Checks for duplicate roll numbers within the class before creating; the
+     * `students_class_id_roll_number_key` unique constraint is the authoritative
+     * guard against a race between concurrent requests, surfaced here as the
+     * same friendly message.
      * @param dto Data for creating the student
      * @throws Error if a student with the same roll number exists in the class
      */
@@ -80,6 +85,9 @@ export class StudentService {
             .single();
 
         if (error) {
+            if (error.code === '23505') {
+                throw new Error('A student with this roll number already exists in this class');
+            }
             console.error('Error creating student:', error);
             throw error;
         }

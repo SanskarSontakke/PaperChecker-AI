@@ -3,6 +3,7 @@ import { SupabaseService } from './supabase.service';
 import { ExamService } from './exam.service';
 import { Submission, GradingResult } from '../models';
 import { RealtimeChannel } from '@supabase/supabase-js';
+import { environment } from '../../../environments/environment';
 
 export type GradingState = 'idle' | 'uploading' | 'processing' | 'complete' | 'error';
 
@@ -114,17 +115,15 @@ export class GradingService {
                 .upload(path, submissionFile, { upsert: true });
             if (uploadError) throw uploadError;
 
-            const { data: { publicUrl: submissionUrl } } = this.supabase.client.storage
-                .from('exam-files')
-                .getPublicUrl(path);
-
-            // Create/Update submission record with 'processing' status
+            // Create/Update submission record with 'processing' status.
+            // submission_url stores the storage path (bucket is private; the edge
+            // function downloads it directly via the service-role client).
             await this.supabase.client
                 .from('submissions')
                 .upsert({
                     exam_id: examId,
                     student_id: studentId,
-                    submission_url: submissionUrl,
+                    submission_url: path,
                     status: 'processing',
                     error_message: null
                 }, { onConflict: 'exam_id,student_id' });
@@ -132,10 +131,23 @@ export class GradingService {
             this.gradingState.set('processing');
             this.gradingProgress.set('AI is grading in the background...');
 
+            const { data: { session } } = await this.supabase.client.auth.getSession();
+            console.log('🔑 [DEBUG] Supabase Session:', session);
+            console.log('🔑 [DEBUG] User access token:', session?.access_token ? `${session.access_token.substring(0, 15)}...` : 'NULL');
+            
+            const headers: Record<string, string> = {
+                'apikey': environment.supabase.anonKey
+            };
+            if (session?.access_token) {
+                headers['Authorization'] = `Bearer ${session.access_token}`;
+            }
+            console.log('🔑 [DEBUG] Headers to send:', headers);
+
             // Invoke Edge Function (fire-and-forget style, but we wait for acknowledgment)
             const { data, error: functionError } = await this.supabase.client.functions.invoke(
                 'grade-submission',
                 {
+                    headers,
                     body: {
                         exam_id: examId,
                         student_id: studentId,
@@ -152,7 +164,6 @@ export class GradingService {
 
             if (functionError) {
                 console.error('Edge function error:', functionError);
-                console.error('Edge function error details:', JSON.stringify(functionError, null, 2));
 
                 await this.supabase.client
                     .from('submissions')

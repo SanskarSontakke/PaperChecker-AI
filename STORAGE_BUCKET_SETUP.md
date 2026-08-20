@@ -1,119 +1,29 @@
-# Supabase Storage Bucket Setup Guide
+# Supabase Storage Bucket — `exam-files`
 
-## Storage Configuration (Do NOT run in SQL Editor)
+The bucket is **private** and its RLS policies are managed entirely through migrations (`supabase/migrations/20260701121647_scope_storage_policies_to_exam_owner.sql`) — there is nothing to configure by hand in the Dashboard. This replaces the earlier "make it public + broad authenticated policies" setup, which allowed any signed-up user to read, overwrite, or delete any file in the bucket.
 
-Due to Supabase permission restrictions on `storage.objects`, configure the storage bucket via the **Supabase Dashboard UI** instead of SQL:
+## How access works now
 
-### Step 1: Create Storage Bucket
+Every object path in the bucket is `<prefix>/<examId>/...`:
 
-1. Go to **Storage** → **Buckets** in Supabase Dashboard
-2. Click **New Bucket**
-3. Configure:
-   - **Name**: `exam-files`
-   - **Public bucket**: ✅ **ENABLED** (toggle ON)
-   - **File size limit**: 100 MB (or higher)
-4. Click **Create Bucket**
-
-### Step 2: Set Up Folder Structure
-
-Create these folders in the `exam-files` bucket:
 ```
 exam-files/
-├── question-papers/
-├── answer-keys/
-└── submissions/
+├── question-papers/{examId}/{filename}
+├── answer-keys/{examId}/{filename}
+└── submissions/{examId}/{studentId}/{filename}
 ```
 
-To create folders:
-1. Click into `exam-files` bucket
-2. Click **New Folder** button
-3. Name it `question-papers`
-4. Repeat for `answer-keys` and `submissions`
+A Postgres function, `public.owns_exam_storage_object(name)`, extracts the `examId` segment from the path and checks it belongs to a class owned by the calling teacher (`exams → classes → teacher_id = auth.uid()`). Storage policies for `SELECT`/`INSERT`/`UPDATE`/`DELETE` all call this function — so a teacher can only ever touch files under their own exams.
 
-### Step 3: Configure Storage Policies (via Dashboard)
+- **Frontend**: `exam.service.ts` and `grading.service.ts` upload through the normal authenticated Supabase client, and store the *storage path* (not a public URL) in `question_paper_url` / `answer_key_url` / `submission_url`.
+- **Edge function** (`grade-submission`): uses the service-role key, which bypasses storage RLS entirely, and downloads files directly by path — so grading works the same regardless of the bucket's public/private flag. It re-validates ownership itself before touching anything (see `SUPABASE_SCHEMA.md`).
 
-1. In `exam-files` bucket, click **Policies** tab
-2. Click **New Policy** → **For queries only**
+## If you need to bootstrap a fresh project
 
-**Policy 1: Public Read Access**
-- Template: `SELECT`
-- Policy name: `Public Read Access`
-- Allowed: ✓
-- Click **Review** → **Save policy**
-
-**Policy 2: Authenticated Users Can Upload**
-- Template: `INSERT`
-- Policy name: `Authenticated Upload Access`
-- Allowed for: `authenticated` users
-- Click **Review** → **Save policy**
-
-**Policy 3: Authenticated Users Can Delete**
-- Template: `DELETE`
-- Policy name: `Authenticated Delete Access`
-- Allowed for: `authenticated` users
-- Click **Review** → **Save policy**
-
----
-
-## Storage URL Format
-
-Once configured, your files will be accessible at:
-
-```
-https://{PROJECT_ID}.supabase.co/storage/v1/object/public/exam-files/{path}/{filename}
-```
-
-**Example**:
-```
-https://tyezxnwussfrsxxziuhq.supabase.co/storage/v1/object/public/exam-files/submissions/exam-123/student-456/answers.pdf
-```
-
----
-
-## File Upload Flow
-
-When a student submits an answer sheet:
-
-1. **Frontend uploads to**: `/exam-files/submissions/{exam_id}/{student_id}/{filename}.pdf`
-2. **Supabase returns public URL**
-3. **URL stored in** `submissions.submission_url` column
-4. **Edge Function accesses** the PDF via public URL for grading
-
----
+Run `supabase/schema.sql` (creates the bucket as private and applies these policies) — no manual Dashboard steps required.
 
 ## Troubleshooting
 
-### "Access Denied" on uploads
-- Verify `exam-files` bucket is **Public** (toggle ON)
-- Check "Authenticated Upload Access" policy exists
-- Ensure user is logged in
+**"new row violates row-level security policy" on upload** — the exam row must exist *before* you upload files for it (the app already does this: `createExam()` then `uploadQuestionPaper()`/`uploadAnswerKey()`). If you're testing manually, make sure the `exams` row referenced by the path's `examId` exists and its class's `teacher_id` matches your logged-in user.
 
-### "File not found" when grading
-- Verify submission file exists in `exam-files/submissions/`
-- Check the stored URL in `submissions.submission_url`
-- Confirm file permissions are public
-
-### Storage quota exceeded
-- Go to **Billing** → check storage usage
-- Delete old submissions or upgrade plan
-- 100GB free tier per month for new projects
-
----
-
-## SQL Verification (Optional)
-
-After manual setup, you can verify via SQL:
-
-```sql
--- Check bucket exists
-SELECT id, name, public FROM storage.buckets WHERE id = 'exam-files';
-
--- Check policies exist
-SELECT policyname, tablename FROM pg_policies 
-WHERE schemaname = 'storage' AND tablename = 'objects';
-
--- List all files in bucket
-SELECT name FROM storage.objects WHERE bucket_id = 'exam-files';
-```
-
-Run these in the SQL Editor to confirm setup is complete.
+**"Object not found" during grading** — check `submissions.submission_url` / `exams.answer_key_url` actually hold a storage *path* (e.g. `submissions/<uuid>/<uuid>/file.pdf`), not a leftover public URL from before this fix.

@@ -1,11 +1,14 @@
 import { Component, inject, signal, OnInit, OnDestroy, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { LucideAngularModule } from 'lucide-angular';
 import { ExamService } from '../../core/services/exam.service';
 import { StudentService } from '../../core/services/student.service';
-import { GradingService, GradingState } from '../../core/services/grading.service';
+import { GradingService } from '../../core/services/grading.service';
+import { ToastService } from '../../core/services/toast.service';
 import { Exam, Student, Submission, GradingResult } from '../../core/models';
 import { PdfService } from '../../core/services/pdf.service';
+import { AppIcons } from '../../shared/icons';
 
 interface StudentWithSubmission extends Student {
   submission?: Submission;
@@ -14,16 +17,18 @@ interface StudentWithSubmission extends Student {
 @Component({
   selector: 'app-exam-detail',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule, RouterLink, LucideAngularModule],
   template: `
-    <div class="exam-detail">
+    <div class="exam-detail animate-in">
       @if (loading()) {
         <div class="loading-container">
           <div class="spinner"></div>
         </div>
       } @else if (!exam()) {
         <div class="empty-state card">
-          <div class="empty-state-icon">❌</div>
+          <div class="empty-icon-well alert">
+            <i-lucide [img]="icons.CircleX" [size]="36" class="empty-state-icon"></i-lucide>
+          </div>
           <h4>Exam not found</h4>
           <a routerLink="/dashboard" class="btn btn-primary">Back to Dashboard</a>
         </div>
@@ -32,16 +37,17 @@ interface StudentWithSubmission extends Student {
         <header class="page-header">
           <div class="breadcrumb">
             <a routerLink="/dashboard">Dashboard</a>
-            <span>/</span>
+            <i-lucide [img]="icons.ChevronRight" [size]="12" class="breadcrumb-separator"></i-lucide>
             <a [routerLink]="['/class', exam()?.class_id]">Class</a>
-            <span>/</span>
-            <span>{{ exam()?.name }}</span>
+            <i-lucide [img]="icons.ChevronRight" [size]="12" class="breadcrumb-separator"></i-lucide>
+            <span class="active-crumb">{{ exam()?.name }}</span>
           </div>
           <div class="header-content">
             <div>
               <h1>{{ exam()?.name }}</h1>
-              <p>{{ exam()?.date | date:'longDate' }} • {{ exam()?.total_marks }} marks</p>
+              <p class="subtitle">{{ exam()?.date | date:'longDate' }} • {{ exam()?.total_marks }} marks</p>
             </div>
+            
             <div class="header-stats">
               <div class="stat-card">
                 <div class="stat-value">{{ gradedCount() }}/{{ students().length }}</div>
@@ -57,19 +63,63 @@ interface StudentWithSubmission extends Student {
           </div>
         </header>
 
+        <!-- Exam Assets Files Widget -->
+        <div class="assets-section card">
+          <h4><i-lucide [img]="icons.ClipboardList" [size]="16" style="vertical-align: text-top; margin-right: 6px;"></i-lucide>Exam Resources</h4>
+          <div class="assets-grid">
+            <div class="asset-tile">
+              <div class="asset-info">
+                <i-lucide [img]="icons.FileText" [size]="18" class="asset-icon"></i-lucide>
+                <span>Question Paper</span>
+              </div>
+              <div class="asset-action">
+                @if (exam()!.question_paper_url) {
+                  <button class="btn btn-secondary" (click)="viewPdf(exam()!.question_paper_url!)">
+                    <i-lucide [img]="icons.FileText" [size]="14"></i-lucide>
+                    <span>View PDF</span>
+                  </button>
+                } @else {
+                  <button class="btn btn-secondary btn-icon" (click)="qpUpload.click()" title="Upload Question Paper">
+                    <i-lucide [img]="icons.Upload" [size]="14"></i-lucide>
+                  </button>
+                  <input #qpUpload type="file" accept=".pdf" (change)="uploadExamFile($event, 'qp')" style="display: none;">
+                }
+              </div>
+            </div>
 
+            <div class="asset-tile">
+              <div class="asset-info">
+                <i-lucide [img]="icons.ClipboardList" [size]="18" class="asset-icon"></i-lucide>
+                <span>Model Answer Key</span>
+              </div>
+              <div class="asset-action">
+                @if (exam()!.answer_key_url) {
+                  <button class="btn btn-secondary" (click)="viewPdf(exam()!.answer_key_url!)">
+                    <i-lucide [img]="icons.FileText" [size]="14"></i-lucide>
+                    <span>View PDF</span>
+                  </button>
+                } @else {
+                  <button class="btn btn-secondary btn-icon" (click)="akUpload.click()" title="Upload Answer Key">
+                    <i-lucide [img]="icons.Upload" [size]="14"></i-lucide>
+                  </button>
+                  <input #akUpload type="file" accept=".pdf" (change)="uploadExamFile($event, 'ak')" style="display: none;">
+                }
+              </div>
+            </div>
+          </div>
+        </div>
 
         <!-- Student List -->
-        <div class="card">
+        <div class="card students-list-card">
           <div class="table-container">
             <table class="table student-table">
               <thead>
                 <tr>
-                  <th>Roll No</th>
+                  <th style="width: 100px;">Roll No</th>
                   <th>Name</th>
                   <th>Status</th>
                   <th>Marks</th>
-                  <th>Actions</th>
+                  <th style="width: 140px; text-align: right;">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -78,51 +128,50 @@ interface StudentWithSubmission extends Student {
                     class="student-row"
                     [class.selected]="selectedStudent()?.id === student.id"
                     (click)="selectStudent(student)">
-                    <td>{{ student.roll_number }}</td>
-                    <td>{{ student.name }}</td>
+                    <td class="roll-no">{{ student.roll_number }}</td>
+                    <td class="student-name">{{ student.name }}</td>
                     <td>
                       @switch (student.submission?.status) {
                         @case ('pending') {
-                          <span class="badge badge-pending">⚪ Pending</span>
+                          <span class="badge badge-pending"><i-lucide [img]="icons.Circle" [size]="10"></i-lucide> Pending</span>
                         }
                         @case ('processing') {
-                          <span class="badge badge-processing">🔵 Processing</span>
+                          <span class="badge badge-processing"><i-lucide [img]="icons.LoaderCircle" [size]="10" class="spin-icon"></i-lucide> Processing</span>
                         }
                         @case ('graded') {
-                          <span class="badge badge-graded">🟢 Graded</span>
+                          <span class="badge badge-graded"><i-lucide [img]="icons.CircleCheck" [size]="10"></i-lucide> Graded</span>
                         }
                         @case ('error') {
-                          <span class="badge badge-error">🔴 Error</span>
+                          <span class="badge badge-error"><i-lucide [img]="icons.CircleAlert" [size]="10"></i-lucide> Error</span>
                         }
                         @default {
-                          <span class="badge badge-pending">⚪ Pending</span>
+                          <span class="badge badge-pending"><i-lucide [img]="icons.Circle" [size]="10"></i-lucide> Pending</span>
                         }
                       }
                     </td>
                     <td>
                       @if (student.submission?.status === 'graded') {
-                        {{ student.submission?.marks_obtained }} / {{ exam()?.total_marks }}
+                        <strong>{{ student.submission?.marks_obtained }}</strong> / {{ exam()?.total_marks }}
                       } @else {
-                        -
+                        <span class="text-muted">-</span>
                       }
                     </td>
-                    <td>
+                    <td class="actions-cell">
                       <button 
                         class="btn btn-sm"
-                        [class.btn-success-outline]="student.submission?.status === 'graded'"
-                        [class.btn-error-outline]="student.submission?.status === 'error' || student.submission?.status === 'processing'"
-                        [class.btn-white-outline]="!student.submission?.status || student.submission?.status === 'pending'"
+                        [class.btn-primary]="!student.submission?.status || student.submission?.status === 'pending'"
+                        [class.btn-secondary]="student.submission?.status === 'graded' || student.submission?.status === 'error' || student.submission?.status === 'processing'"
                         (click)="student.submission?.status === 'processing' 
                           ? resetProcessing(student, $event) 
                           : openGradingModal(student, $event)">
                         @if (student.submission?.status === 'graded') {
-                          View Result
+                          <span>View Result</span>
                         } @else if (student.submission?.status === 'error') {
-                          Retry
+                          <span>Retry</span>
                         } @else if (student.submission?.status === 'processing') {
-                          Cancel
+                          <span>Cancel</span>
                         } @else {
-                          Grade Paper
+                          <span>Grade Paper</span>
                         }
                       </button>
                     </td>
@@ -132,8 +181,10 @@ interface StudentWithSubmission extends Student {
             </table>
           </div>
           @if (students().length === 0) {
-            <div class="empty-state">
-              <div class="empty-state-icon">👥</div>
+            <div class="empty-state" style="padding: var(--space-xl) 0;">
+              <div class="empty-icon-well">
+                <i-lucide [img]="icons.Users" [size]="36" class="empty-state-icon"></i-lucide>
+              </div>
               <h4>No students in this class</h4>
               <p>Add students to the class first before grading</p>
             </div>
@@ -141,85 +192,91 @@ interface StudentWithSubmission extends Student {
         </div>
       }
 
-      <!-- Grading Modal -->
+      <!-- Grading Modal (Redesigned) -->
       @if (showGradingModal()) {
-        <div class="modal-overlay grading-overlay">
+        <div class="modal-overlay grading-overlay" (click)="closeGradingModal()">
           <div class="grading-modal" (click)="$event.stopPropagation()">
             @switch (gradingState()) {
               <!-- Upload State -->
               @case ('idle') {
                 <div class="modal-header">
                   <h3>Grade Paper - {{ selectedStudent()?.name }}</h3>
-                  <button class="btn btn-icon" (click)="closeGradingModal()">✕</button>
+                  <button class="btn btn-icon" (click)="closeGradingModal()"><i-lucide [img]="icons.X" [size]="16"></i-lucide></button>
                 </div>
                 <div class="modal-body">
-                  <div 
+                  <div
                     class="dropzone large"
                     [class.dragover]="dragover"
                     (drop)="onFileDrop($event)"
                     (dragover)="onDragOver($event)"
                     (dragleave)="dragover = false"
                     (click)="fileInput.click()">
-                    <input 
+                    <input
                       #fileInput
-                      type="file" 
+                      type="file"
                       accept=".pdf,image/*"
                       style="display: none"
                       (change)="onFileSelect($event)">
                     @if (submissionFile) {
-                      <div class="file-preview">
-                        <span class="file-icon">📄</span>
+                      <div class="file-preview" (click)="$event.stopPropagation()">
+                        <i-lucide [img]="icons.FileText" [size]="24" class="file-icon"></i-lucide>
                         <div class="file-info">
                           <strong>{{ submissionFile.name }}</strong>
                           <small>{{ formatFileSize(submissionFile.size) }}</small>
                         </div>
-                        <button class="btn btn-icon" (click)="submissionFile = null; $event.stopPropagation()">✕</button>
+                        <button class="btn btn-icon" (click)="submissionFile = null" style="padding: 4px;"><i-lucide [img]="icons.X" [size]="14"></i-lucide></button>
                       </div>
                     } @else {
-                      <div class="dropzone-icon">📤</div>
-                      <h4>Upload Answer Sheet</h4>
-                      <p>Drop the student's answer sheet here</p>
-                      <small>Accepts PDF or Images</small>
+                      <i-lucide [img]="icons.Upload" [size]="36" class="dropzone-icon"></i-lucide>
+                      <h4>Upload Student Answer Sheet</h4>
+                      <p>Drop the student's answer sheet here or click to browse</p>
+                      <small>Supports PDF or Images</small>
                     }
                   </div>
                   @if (uploadError()) {
-                    <div class="error-message">{{ uploadError() }}</div>
+                    <div class="error-message">
+                      <i-lucide [img]="icons.CircleAlert" [size]="14"></i-lucide>
+                      <span>{{ uploadError() }}</span>
+                    </div>
                   }
                 </div>
                 <div class="modal-footer">
                   <button class="btn btn-secondary" (click)="closeGradingModal()">Cancel</button>
-                  <button 
+                  <button
                     class="btn btn-primary"
                     [disabled]="!submissionFile"
                     (click)="startGrading()">
-                    🤖 Check Paper with AI
+                    <i-lucide [img]="icons.Bot" [size]="14"></i-lucide> 
+                    <span>Check Paper with AI</span>
                   </button>
                 </div>
               }
 
-              <!-- Processing State -->
+              <!-- Uploading State -->
               @case ('uploading') {
                 <div class="processing-state">
                   <div class="processing-animation">
                     <div class="spinner large"></div>
                   </div>
                   <h3>{{ gradingProgress() }}</h3>
-                  <p>Please wait while we process the answer sheet...</p>
+                  <p>Please wait while we transfer the answer sheet to secure storage...</p>
                 </div>
               }
+
+              <!-- Processing State -->
               @case ('processing') {
                 <div class="processing-state">
                   <div class="processing-animation">
                     <div class="ai-animation">
-                      <span>🤖</span>
+                      <i-lucide [img]="icons.Bot" [size]="48" class="pulse-bot"></i-lucide>
                     </div>
                   </div>
                   <h3>{{ gradingProgress() }}</h3>
-                  <p>The AI is analyzing the student's answers...</p>
+                  <p>Our Gemini AI model is currently evaluating the student's answers...</p>
                   <div class="processing-steps">
-                    <div class="step completed">✓ Uploaded answer sheet</div>
-                    <div class="step active">⏳ Comparing with answer key</div>
-                    <div class="step">○ Generating feedback</div>
+                    <div class="step completed"><i-lucide [img]="icons.Check" [size]="12"></i-lucide> Uploaded answer sheet</div>
+                    <div class="step active"><i-lucide [img]="icons.LoaderCircle" [size]="12" class="spin-icon"></i-lucide> Evaluating and comparing keys</div>
+                    <div class="step"><i-lucide [img]="icons.Circle" [size]="12"></i-lucide> Generating marks and feedback</div>
                   </div>
                   <div style="margin-top: 2rem;">
                     <button class="btn btn-secondary" (click)="closeGradingModal()">Run in Background</button>
@@ -232,29 +289,67 @@ interface StudentWithSubmission extends Student {
                 <div class="result-view">
                   <div class="modal-header">
                     <h3>Grading Complete - {{ selectedStudent()?.name }}</h3>
-                    <button class="btn btn-icon" (click)="closeGradingModal()">✕</button>
+                    <button class="btn btn-icon" (click)="closeGradingModal()"><i-lucide [img]="icons.X" [size]="16"></i-lucide></button>
                   </div>
                   <div class="result-content">
-                    <!-- Score Card -->
-                    <div class="score-card">
-                      <div class="score">
-                        <div class="score-value">{{ currentResult()?.totalMarksObtained }}</div>
-                        <div class="score-label">out of {{ currentResult()?.maxMarks }}</div>
+                    <!-- Circular Score Progress Ring (Apple Health style) -->
+                    <div class="progress-ring-card">
+                      <div class="progress-ring-container">
+                        <svg class="progress-ring" width="120" height="120">
+                          <!-- Track Circle -->
+                          <circle
+                            class="progress-ring-track"
+                            stroke="rgba(255, 255, 255, 0.05)"
+                            stroke-width="8"
+                            fill="transparent"
+                            r="50"
+                            cx="60"
+                            cy="60"
+                          />
+                          <!-- Progress Circle -->
+                          <circle
+                            class="progress-ring-circle"
+                            [attr.stroke]="getScoreColor()"
+                            stroke-width="8"
+                            fill="transparent"
+                            r="50"
+                            cx="60"
+                            cy="60"
+                            stroke-dasharray="314.16"
+                            [attr.stroke-dashoffset]="314.16 * (1 - getScorePercentage() / 100)"
+                            stroke-linecap="round"
+                          />
+                        </svg>
+                        <div class="progress-ring-label">
+                          <span class="score-value">{{ currentResult()?.totalMarksObtained }}</span>
+                          <span class="score-divider">/</span>
+                          <span class="score-total">{{ currentResult()?.maxMarks }}</span>
+                        </div>
                       </div>
-                      <div class="score-percentage" [class]="getScoreClass()">
-                        {{ getScorePercentage() | number:'1.0-0' }}%
+                      <div class="score-description">
+                        <span class="score-percentage" [class]="getScoreClass()">
+                          {{ getScorePercentage() | number:'1.0-0' }}%
+                        </span>
+                        <span class="score-grade-text">
+                          @if (getScorePercentage() >= 80) { Excellent }
+                          @else if (getScorePercentage() >= 60) { Good }
+                          @else if (getScorePercentage() >= 40) { Average }
+                          @else { Poor }
+                        </span>
                       </div>
                     </div>
+
                     @if ($any(currentResult())?.handwritingPenalty && $any(currentResult())?.handwritingPenalty > 0) {
                       <div class="handwriting-penalty">
-                        ⚠️ Handwriting Penalty: -{{ $any(currentResult())?.handwritingPenalty }} Marks
+                        <i-lucide [img]="icons.TriangleAlert" [size]="14"></i-lucide>
+                        <span>Handwriting Penalty: -{{ $any(currentResult())?.handwritingPenalty }} Marks</span>
                       </div>
                     }
 
-                    <!-- Overall Summary (supports both old and new format) -->
+                    <!-- Overall Summary -->
                     @if (currentResult()?.overallSummary || $any(currentResult())?.generalFeedback) {
                       <div class="feedback-card">
-                        <h4>📋 Overall Summary</h4>
+                        <h4><i-lucide [img]="icons.ClipboardList" [size]="16" style="vertical-align: text-top; margin-right: 4px;"></i-lucide> Overall Summary</h4>
                         <p>{{ currentResult()?.overallSummary || $any(currentResult())?.generalFeedback }}</p>
                       </div>
                     }
@@ -262,7 +357,7 @@ interface StudentWithSubmission extends Student {
                     <!-- Strengths (Green) -->
                     @if (currentResult()?.strengthsAnalysis) {
                       <div class="feedback-card feedback-success">
-                        <h4>✅ Strengths</h4>
+                        <h4><i-lucide [img]="icons.CircleCheck" [size]="16" style="vertical-align: text-top; margin-right: 4px;"></i-lucide> Strengths</h4>
                         <p>{{ currentResult()?.strengthsAnalysis }}</p>
                       </div>
                     }
@@ -270,7 +365,7 @@ interface StudentWithSubmission extends Student {
                     <!-- Improvement Areas (Red) -->
                     @if (currentResult()?.improvementAreas) {
                       <div class="feedback-card feedback-error">
-                        <h4>⚠️ Areas for Improvement</h4>
+                        <h4><i-lucide [img]="icons.TriangleAlert" [size]="16" style="vertical-align: text-top; margin-right: 4px;"></i-lucide> Areas for Improvement</h4>
                         <p>{{ currentResult()?.improvementAreas }}</p>
                       </div>
                     }
@@ -278,21 +373,22 @@ interface StudentWithSubmission extends Student {
                     <!-- Study Recommendations (Blue) -->
                     @if (currentResult()?.studyRecommendations) {
                       <div class="feedback-card feedback-info">
-                        <h4>📚 Study Recommendations</h4>
+                        <h4><i-lucide [img]="icons.BookOpen" [size]="16" style="vertical-align: text-top; margin-right: 4px;"></i-lucide> Study Recommendations</h4>
                         <p>{{ currentResult()?.studyRecommendations }}</p>
                       </div>
                     }
-
                   </div>
                   <div class="modal-footer">
                     <button class="btn btn-secondary" (click)="regenerate()">
-                      🔄 Regenerate
+                      <i-lucide [img]="icons.RefreshCw" [size]="14"></i-lucide> 
+                      <span>Re-Grade</span>
                     </button>
                     <button class="btn btn-secondary" (click)="downloadPDF()">
-                      📄 Download PDF
+                      <i-lucide [img]="icons.FileDown" [size]="14"></i-lucide> 
+                      <span>Download PDF Report</span>
                     </button>
                     <button class="btn btn-primary" (click)="closeGradingModal()">
-                      Done
+                      <span>Done</span>
                     </button>
                   </div>
                 </div>
@@ -301,13 +397,14 @@ interface StudentWithSubmission extends Student {
               <!-- Error State -->
               @case ('error') {
                 <div class="error-state">
-                  <div class="error-icon">❌</div>
+                  <i-lucide [img]="icons.CircleX" [size]="48" class="error-icon"></i-lucide>
                   <h3>Grading Failed</h3>
                   <p>{{ gradingProgress() }}</p>
                   <div class="modal-footer">
                     <button class="btn btn-secondary" (click)="closeGradingModal()">Cancel</button>
                     <button class="btn btn-primary" (click)="retryGrading()">
-                      🔄 Try Again
+                      <i-lucide [img]="icons.RefreshCw" [size]="14"></i-lucide> 
+                      <span>Try Again</span>
                     </button>
                   </div>
                 </div>
@@ -319,6 +416,16 @@ interface StudentWithSubmission extends Student {
     </div>
   `,
   styles: [`
+    .exam-detail {
+      padding: 0;
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+
+    .animate-in {
+      animation: fadeIn var(--transition-base) forwards;
+    }
+
     .loading-container {
       display: flex;
       justify-content: center;
@@ -327,6 +434,8 @@ interface StudentWithSubmission extends Student {
 
     .page-header {
       margin-bottom: var(--space-xl);
+      border-bottom: 1px solid var(--color-divider);
+      padding-bottom: var(--space-md);
     }
 
     .breadcrumb {
@@ -335,11 +444,20 @@ interface StudentWithSubmission extends Student {
       gap: var(--space-sm);
       font-size: var(--font-size-sm);
       color: var(--color-text-muted);
-      margin-bottom: var(--space-md);
+      margin-bottom: var(--space-sm);
 
       a {
         color: var(--color-text-secondary);
-        &:hover { color: var(--color-primary-light); }
+        &:hover { color: var(--color-primary); }
+      }
+      
+      .active-crumb {
+        color: var(--color-text-primary);
+        font-weight: 500;
+      }
+      
+      .breadcrumb-separator {
+        color: var(--color-text-muted);
       }
     }
 
@@ -348,6 +466,19 @@ interface StudentWithSubmission extends Student {
       align-items: flex-start;
       justify-content: space-between;
       gap: var(--space-lg);
+      
+      h1 {
+        margin: 0 0 var(--space-xs);
+        font-size: var(--font-size-2xl);
+        letter-spacing: -0.02em;
+        font-weight: 700;
+      }
+      
+      .subtitle {
+        color: var(--color-text-secondary);
+        font-size: var(--font-size-sm);
+        margin: 0;
+      }
     }
 
     .header-stats {
@@ -356,499 +487,428 @@ interface StudentWithSubmission extends Student {
     }
 
     .stat-card {
-      padding: var(--space-md) var(--space-lg);
-      background: var(--color-bg-base);
-      border: 2px solid var(--color-border);
+      padding: var(--space-sm) var(--space-lg);
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
       text-align: center;
+      min-width: 100px;
     }
 
     .stat-value {
       font-size: var(--font-size-xl);
-      font-weight: 800;
+      font-weight: 700;
       color: var(--color-text-primary);
     }
 
     .stat-label {
-      font-size: var(--font-size-xs);
-      color: var(--color-text-primary);
+      font-size: 0.65rem;
+      color: var(--color-text-muted);
       font-weight: 700;
       text-transform: uppercase;
+      letter-spacing: 0.05em;
     }
 
-    .resources-bar {
-      display: flex;
-      align-items: center;
-      gap: var(--space-md);
-      padding: var(--space-md);
-      background: var(--color-bg-base);
-      border: 2px solid var(--color-border);
+    /* Resources widget */
+    .assets-section {
       margin-bottom: var(--space-lg);
-    }
-
-    .resources-label {
-      font-size: var(--font-size-sm);
-      color: var(--color-text-primary);
-      font-weight: 700;
-    }
-
-    .resource-link {
-      display: flex;
-      align-items: center;
-      gap: var(--space-xs);
-      padding: 8px 12px;
-      background: var(--color-bg-hover);
-      border: 2px solid var(--color-border);
-      font-size: var(--font-size-sm);
-      color: var(--color-text-primary);
-      text-decoration: underline;
-
-      &:hover {
-        background: var(--color-text-primary);
-        color: var(--color-bg-base);
+      padding: var(--space-md) var(--space-lg);
+      
+      h4 {
+        margin-bottom: var(--space-md);
+        font-size: var(--font-size-sm);
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--color-text-secondary);
       }
     }
 
-    .student-table {
-      width: 100%;
-      border-collapse: collapse;
+    .assets-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--space-md);
+    }
 
+    .asset-tile {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background-color: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+    }
+
+    .asset-info {
+      display: flex;
+      align-items: center;
+      gap: var(--space-sm);
+      font-size: var(--font-size-sm);
+      font-weight: 600;
+      color: var(--color-text-primary);
+    }
+
+    .asset-icon {
+      color: var(--color-primary);
+    }
+
+    .asset-action {
+      display: flex;
+      align-items: center;
+    }
+
+    /* Student rows modifications */
+    .student-table {
       .student-row {
         cursor: pointer;
-        &.selected { background: var(--glass-bg); }
+        transition: background-color var(--transition-fast);
+        
+        &.selected {
+          background-color: rgba(255, 255, 255, 0.04);
+        }
       }
       
-      th, td {
-        padding: var(--space-sm);
-        vertical-align: middle;
+      .roll-no {
+        font-weight: 600;
+        color: var(--color-text-secondary);
+      }
+      
+      .student-name {
+        font-weight: 600;
+        color: var(--color-text-primary);
       }
     }
 
-    .table-container {
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
-    }
-
-    /* Badge Fixes */
-    .badge {
-      display: inline-flex;
+    .actions-cell {
+      display: flex;
+      justify-content: flex-end;
       align-items: center;
-      justify-content: center;
-      padding: 4px 8px;
-      border-radius: 999px;
-      font-size: var(--font-size-xs);
-      font-weight: 600;
-      white-space: nowrap;
-      
-      &.badge-pending { background: var(--color-bg-hover); color: var(--color-text-secondary); border: 1px solid var(--color-border); }
-      &.badge-processing { background: rgba(59, 130, 246, 0.1); color: #3b82f6; border: 1px solid rgba(59, 130, 246, 0.3); }
-      &.badge-graded { background: rgba(22, 163, 74, 0.1); color: #16a34a; border: 1px solid rgba(22, 163, 74, 0.3); }
-      &.badge-error { background: rgba(220, 38, 38, 0.1); color: #dc2626; border: 1px solid rgba(220, 38, 38, 0.3); }
+    }
+
+    .spin-icon {
+      animation: spin 1s linear infinite;
     }
 
     .btn-sm {
-      padding: var(--space-xs) var(--space-md);
-      font-size: var(--font-size-sm);
-      min-width: 140px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 600;
+      padding: 6px 14px;
+      font-size: var(--font-size-xs);
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      border-radius: var(--radius-sm);
     }
 
-    .btn-success-outline {
-      border: 1px solid var(--color-success);
-      color: var(--color-success);
-      background: transparent;
-    }
-    .btn-success-outline:hover {
-      background: rgba(34, 197, 94, 0.1); 
-    }
-
-    .btn-error-outline {
-      border: 1px solid var(--color-error);
-      color: var(--color-error);
-      background: transparent;
-    }
-    .btn-error-outline:hover {
-      background: rgba(239, 68, 68, 0.1);
-    }
-
-    .btn-white-outline {
-      border: 1px solid rgba(255, 255, 255, 0.6);
-      color: #ffffff;
-      background: transparent;
-    }
-    .btn-white-outline:hover {
-      border-color: #ffffff;
-      background: rgba(255, 255, 255, 0.1);
-    }
-    
-    .btn-white-outline:disabled {
-      border-color: rgba(255, 255, 255, 0.2);
-      color: rgba(255, 255, 255, 0.2);
-      cursor: not-allowed;
-    }
-
-    /* Grading Modal */
-    .grading-overlay {
-      background: rgba(0,0,0,0.95);
-    }
-
+    /* Redesigned Grading modal complete details */
     .grading-modal {
-      background: var(--color-bg-base);
-      border: 3px solid var(--color-border);
+      background: var(--color-bg-surface-2);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-2xl);
+      box-shadow: var(--shadow-modal);
       width: 100%;
-      max-width: 700px;
-      max-height: 90vh;
-      overflow: auto;
-      animation: slideUp var(--transition-base);
+      max-width: 640px;
+      max-height: 85vh;
+      overflow: hidden;
+      animation: slideUp var(--transition-slow) var(--ease-spring);
+      display: flex;
+      flex-direction: column;
     }
 
     .dropzone.large {
-      padding: var(--space-2xl);
-      border: 3px dashed var(--color-border);
-      background: var(--color-bg-hover);
-      margin: var(--space-lg);
-      text-align: center;
-      transition: all 0.2s;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-
-      &:hover, &.dragover {
-        border-style: solid;
-        border-color: var(--color-primary-light);
-        background: var(--color-bg-base);
-      }
-    }
-
-    .dropzone-icon {
-      font-size: 64px;
-      margin-bottom: var(--space-lg);
+      padding: var(--space-2xl) var(--space-lg);
+      margin: 0;
+      box-sizing: border-box;
+      min-height: 200px;
     }
 
     .file-preview {
-      display: flex;
-      align-items: center;
-      gap: var(--space-md);
-      padding: var(--space-lg);
-      background: var(--color-bg-base);
-      border: 3px solid var(--color-border);
-      margin: var(--space-lg);
+      margin: 0;
     }
 
     .file-icon {
-      font-size: 2rem;
+      color: var(--color-primary);
     }
 
     .file-info {
       flex: 1;
       display: flex;
       flex-direction: column;
+      text-align: left;
+      
+      strong {
+        font-size: var(--font-size-sm);
+        color: var(--color-text-primary);
+      }
+      
+      small {
+        font-size: var(--font-size-xs);
+        color: var(--color-text-muted);
+      }
     }
 
-    /* Processing State */
+    /* Processing view design */
     .processing-state {
-      padding: var(--space-2xl);
+      padding: var(--space-2xl) var(--space-lg);
       text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-sm);
+      
+      h3 {
+        font-size: var(--font-size-lg);
+        margin: var(--space-sm) 0 0;
+      }
+      
+      p {
+        color: var(--color-text-secondary);
+        font-size: var(--font-size-sm);
+        max-width: 320px;
+        margin: 0;
+      }
     }
 
     .processing-animation {
-      margin-bottom: var(--space-xl);
+      margin-bottom: var(--space-sm);
     }
 
     .spinner.large {
-      width: 64px;
-      height: 64px;
-      border-width: 4px;
-      margin: 0 auto;
+      width: 48px;
+      height: 48px;
+      border-width: 3px;
     }
 
     .ai-animation {
-      font-size: 64px;
-      animation: bounce 1s infinite;
+      color: var(--color-primary);
     }
-
+    
+    .pulse-bot {
+      animation: bounce 1.5s infinite var(--ease-spring);
+    }
+    
     @keyframes bounce {
-      0%, 100% { transform: translateY(0); }
-      50% { transform: translateY(-10px); }
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-8px) scale(1.05); }
     }
 
     .processing-steps {
-      margin-top: var(--space-xl);
+      margin-top: var(--space-lg);
       display: flex;
       flex-direction: column;
-      gap: var(--space-sm);
+      gap: 4px;
       text-align: left;
-      max-width: 300px;
-      margin-left: auto;
-      margin-right: auto;
+      width: 100%;
+      max-width: 280px;
     }
 
     .step {
+      display: flex;
+      align-items: center;
+      gap: var(--space-sm);
       padding: var(--space-sm);
-      border-radius: var(--radius-md);
+      border-radius: var(--radius-sm);
       font-size: var(--font-size-sm);
       color: var(--color-text-muted);
+      font-weight: 500;
 
       &.completed {
         color: var(--color-success);
       }
 
       &.active {
-        color: var(--color-info);
-        background: rgba(59, 130, 246, 0.1);
+        color: var(--color-primary-light);
+        background: var(--color-primary-bg);
       }
     }
 
-    /* Result View */
-    .result-view {
-      display: flex;
-      flex-direction: column;
-      height: 100%;
-    }
-
-    .result-content {
-      flex: 1;
-      overflow-y: auto;
-      padding: var(--space-lg);
-    }
-
-    .score-card {
+    /* Score circular progress ring */
+    .progress-ring-card {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      padding: var(--space-xl);
-      background: linear-gradient(135deg, rgba(99, 102, 241, 0.2), rgba(236, 72, 153, 0.1));
+      justify-content: center;
+      gap: var(--space-xl);
+      padding: var(--space-lg) var(--space-xl);
+      background: rgba(255, 255, 255, 0.02);
       border: 1px solid var(--color-border);
       border-radius: var(--radius-xl);
       margin-bottom: var(--space-lg);
     }
 
-    .score-percentage {
-      font-size: var(--font-size-3xl);
+    .progress-ring-container {
+      position: relative;
+      width: 120px;
+      height: 120px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .progress-ring {
+      transform: rotate(-90deg);
+      transform-origin: 50% 50%;
+    }
+
+    .progress-ring-circle {
+      transition: stroke-dashoffset 0.6s var(--ease-spring);
+    }
+
+    .progress-ring-label {
+      position: absolute;
+      display: flex;
+      align-items: baseline;
+      gap: 2px;
       font-weight: 700;
+      color: var(--color-text-primary);
+    }
+
+    .score-value {
+      font-size: var(--font-size-2xl);
+    }
+
+    .score-divider {
+      color: var(--color-text-muted);
+      font-size: var(--font-size-sm);
+      margin: 0 1px;
+    }
+
+    .score-total {
+      color: var(--color-text-secondary);
+      font-size: var(--font-size-sm);
+    }
+
+    .score-description {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-xs);
       
-      &.excellent { color: var(--color-success); }
-      &.good { color: var(--color-info); }
-      &.average { color: var(--color-warning); }
-      &.poor { color: var(--color-error); }
+      .score-percentage {
+        font-size: var(--font-size-2xl);
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        line-height: 1;
+        
+        &.excellent { color: var(--color-success); }
+        &.good { color: var(--color-primary-light); }
+        &.average { color: var(--color-warning); }
+        &.poor { color: var(--color-error); }
+      }
+      
+      .score-grade-text {
+        font-size: var(--font-size-xs);
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--color-text-muted);
+      }
     }
 
     .feedback-card {
       padding: var(--space-lg);
-      background: var(--color-bg-base);
-      border: 2px solid var(--color-border);
-      margin-bottom: var(--space-lg);
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      margin-bottom: var(--space-md);
 
       h4 {
+        display: flex;
+        align-items: center;
+        gap: var(--space-xs);
         margin-bottom: var(--space-sm);
-        font-size: var(--font-size-md);
+        font-size: var(--font-size-sm);
+        font-weight: 700;
+        color: var(--color-text-primary);
       }
 
       p {
-        line-height: 1.6;
+        line-height: 1.5;
+        font-size: var(--font-size-sm);
+        margin: 0;
+        color: var(--color-text-secondary);
       }
 
       &.feedback-success {
-        border-left: 4px solid #16a34a;
-        background: rgba(22, 163, 74, 0.1);
+        border-left: 4px solid var(--color-success);
+        background: var(--color-success-bg);
+        border-color: rgba(48, 209, 88, 0.15) rgba(48, 209, 88, 0.15) rgba(48, 209, 88, 0.15) var(--color-success);
 
         h4 {
-          color: #16a34a;
+          color: var(--color-success);
         }
       }
 
       &.feedback-error {
-        border-left: 4px solid #dc2626;
-        background: rgba(220, 38, 38, 0.1);
+        border-left: 4px solid var(--color-error);
+        background: var(--color-error-bg);
+        border-color: rgba(255, 69, 58, 0.15) rgba(255, 69, 58, 0.15) rgba(255, 69, 58, 0.15) var(--color-error);
 
         h4 {
-          color: #dc2626;
+          color: var(--color-error);
         }
       }
 
       &.feedback-info {
-        border-left: 4px solid #3b82f6;
-        background: rgba(59, 130, 246, 0.1);
+        border-left: 4px solid var(--color-primary);
+        background: var(--color-primary-bg);
+        border-color: rgba(10, 132, 255, 0.15) rgba(10, 132, 255, 0.15) rgba(10, 132, 255, 0.15) var(--color-primary);
 
         h4 {
-          color: #3b82f6;
+          color: var(--color-primary-light);
         }
       }
     }
 
-    .questions-section {
-      h4 {
-        margin-bottom: var(--space-md);
-      }
-    }
-
-    .questions-list {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-sm);
-    }
-
-    .question-item {
-      padding: var(--space-md);
-      background: var(--glass-bg);
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-lg);
-      border-left-width: 4px;
-
-      &.status-correct { border-left-color: var(--color-success); }
-      &.status-partial { border-left-color: var(--color-warning); }
-      &.status-incorrect { border-left-color: var(--color-error); }
-    }
-
-    .question-header {
+    .handwriting-penalty {
       display: flex;
       align-items: center;
-      gap: var(--space-md);
-      margin-bottom: var(--space-xs);
-    }
-
-    .question-no {
-      font-weight: 600;
-    }
-
-    .question-marks {
-      font-size: var(--font-size-sm);
-      color: var(--color-text-secondary);
-    }
-
-    .question-status {
-      margin-left: auto;
-      font-weight: bold;
-    }
-
-    .status-correct .question-status { color: var(--color-success); }
-    .status-partial .question-status { color: var(--color-warning); }
-    .status-incorrect .question-status { color: var(--color-error); }
-
-    .question-feedback {
-      font-size: var(--font-size-sm);
-      color: var(--color-text-secondary);
-      margin: 0;
-    }
-
-    /* Error State */
-    .error-state {
-      padding: var(--space-2xl);
+      justify-content: center;
+      gap: var(--space-xs);
       text-align: center;
+      color: var(--color-error);
+      font-weight: 600;
+      margin-bottom: var(--space-lg);
+      padding: var(--space-sm);
+      background: var(--color-error-bg);
+      border-radius: var(--radius-md);
+      border: 1px solid rgba(255, 69, 58, 0.2);
+      font-size: var(--font-size-sm);
     }
 
     .error-icon {
-      font-size: 64px;
-      margin-bottom: var(--space-lg);
+      color: var(--color-error);
+      margin-bottom: var(--space-sm);
     }
 
-    .error-message {
-      margin-top: var(--space-md);
-      padding: var(--space-md);
-      background: rgba(239, 68, 68, 0.1);
-      border: 1px solid rgba(239, 68, 68, 0.3);
-      border-radius: var(--radius-md);
-      color: var(--color-error);
+    .error-state {
+      padding: var(--space-xl) var(--space-lg);
+      text-align: center;
+      
+      h3 {
+        font-size: var(--font-size-lg);
+      }
+      
+      p {
+        color: var(--color-text-secondary);
+        font-size: var(--font-size-sm);
+        margin-bottom: var(--space-lg);
+      }
     }
 
     @media (max-width: 768px) {
+      .assets-grid {
+        grid-template-columns: 1fr;
+      }
+      
       .header-content {
         flex-direction: column;
-      }
-
-      .score-card {
-        flex-direction: column;
-        text-align: center;
-        gap: var(--space-md);
-      }
-
-      .grading-modal {
-        max-height: 100vh;
-        height: 100vh;
-        max-width: 100%;
-        border: none;
-        display: flex;
-        flex-direction: column;
-      }
-
-      .result-view {
-        display: flex;
-        flex-direction: column;
-        height: 100%;
-      }
-
-      .result-content {
-        flex: 1;
-        overflow-y: auto;
-        padding: var(--space-md);
-        padding-bottom: 80px;
-      }
-
-      .modal-header {
-        padding: var(--space-md);
-        border-bottom: 2px solid var(--color-border);
-        flex-shrink: 0;
-
-        h3 {
-          font-size: var(--font-size-lg);
-        }
-      }
-
-      .modal-footer {
-        position: fixed;
-        bottom: 0;
-        left: 0;
-        right: 0;
-        padding: var(--space-md);
-        background: var(--color-bg-base);
-        border-top: 2px solid var(--color-border);
-        display: flex;
         gap: var(--space-sm);
-        flex-shrink: 0;
-        z-index: 100;
-
-        .btn {
-          flex: 1;
-          padding: var(--space-sm) var(--space-xs);
-          font-size: var(--font-size-xs);
-          white-space: nowrap;
-        }
       }
 
-      .feedback-card {
-        padding: var(--space-md);
-
-        h4 {
-          font-size: var(--font-size-sm);
-        }
-
-        p {
-          font-size: var(--font-size-sm);
-        }
-      }
-
-      .dropzone.large {
-        padding: var(--space-lg);
-        margin: var(--space-md);
-
-        .dropzone-icon {
-          font-size: 48px;
-        }
-      }
-    }
-    .handwriting-penalty {
+      .progress-ring-card {
+        flex-direction: column;
+        gap: var(--space-md);
         text-align: center;
-        color: var(--color-error);
-        font-weight: bold;
-        margin-top: var(--space-sm);
-        padding: var(--space-xs);
-        background: rgba(220, 38, 38, 0.1);
-        border-radius: var(--radius-sm);
-        border: 1px solid rgba(220, 38, 38, 0.3);
+      }
     }
   `]
 })
@@ -857,6 +917,9 @@ export class ExamDetailComponent implements OnInit, OnDestroy {
   private examService = inject(ExamService);
   private studentService = inject(StudentService);
   private gradingService = inject(GradingService);
+  private toastService = inject(ToastService);
+
+  readonly icons = AppIcons;
 
   exam = signal<Exam | null>(null);
   students = signal<Student[]>([]);
@@ -904,7 +967,6 @@ export class ExamDetailComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    // Clean up real-time subscriptions
     if (this.submissionUnsubscribe) {
       this.submissionUnsubscribe();
     }
@@ -931,9 +993,16 @@ export class ExamDetailComponent implements OnInit, OnDestroy {
             this.currentResult.set(updatedSubmission.ai_response);
             this.gradingService.gradingState.set('complete');
             this.gradingService.gradingProgress.set('Done!');
+            
+            // Notify grading completion via toast
+            const stud = this.students().find(s => s.id === updatedSubmission.student_id);
+            if (stud) {
+              this.toastService.showSuccess(`Grading for ${stud.name} is complete!`);
+            }
           } else if (updatedSubmission.status === 'error') {
             this.gradingService.gradingState.set('error');
             this.gradingService.gradingProgress.set(updatedSubmission.error_message || 'Grading failed');
+            this.toastService.showError(`Grading failed: ${updatedSubmission.error_message || 'Unknown error'}`);
           }
         }
       }
@@ -1000,9 +1069,10 @@ export class ExamDetailComponent implements OnInit, OnDestroy {
 
     try {
       await this.gradingService.resetSubmissionStatus(this.exam()!.id, student.id);
-      // The real-time subscription will update the UI automatically
+      this.toastService.showInfo('Submission status reset.');
     } catch (error) {
       console.error('Failed to reset:', error);
+      this.toastService.showError('Failed to reset status.');
     }
   }
 
@@ -1028,13 +1098,36 @@ export class ExamDetailComponent implements OnInit, OnDestroy {
     return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
   }
 
+  async uploadExamFile(event: Event, type: 'qp' | 'ak'): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file || !this.exam()) return;
+
+    try {
+      this.toastService.showInfo(`Uploading ${type === 'qp' ? 'Question Paper' : 'Answer Key'}...`);
+      if (type === 'qp') {
+        await this.examService.uploadQuestionPaper(this.exam()!.id, file);
+      } else {
+        await this.examService.uploadAnswerKey(this.exam()!.id, file);
+      }
+      
+      this.toastService.showSuccess(`${type === 'qp' ? 'Question Paper' : 'Answer Key'} uploaded successfully!`);
+      // Reload exam data
+      const exam = await this.examService.getExamById(this.exam()!.id);
+      this.exam.set(exam);
+    } catch (error) {
+      console.error('Error uploading asset file:', error);
+      this.toastService.showError('Upload failed.');
+    }
+  }
+
   async startGrading(): Promise<void> {
     if (!this.submissionFile || !this.selectedStudent() || !this.exam()) return;
 
     this.uploadError.set('');
 
     try {
-      // Queue the grading - this is now async via Edge Function
+      this.toastService.showInfo(`Starting AI grading for ${this.selectedStudent()!.name}...`);
       await this.gradingService.queueGrading(
         this.exam()!.id,
         this.selectedStudent()!.id,
@@ -1043,8 +1136,6 @@ export class ExamDetailComponent implements OnInit, OnDestroy {
         this.submissionFile
       );
 
-      // After queueGrading completes, the Edge Function has finished
-      // Fetch the updated submission to get the result
       const submission = await this.gradingService.getSubmissionForStudent(
         this.exam()!.id,
         this.selectedStudent()!.id
@@ -1059,6 +1150,7 @@ export class ExamDetailComponent implements OnInit, OnDestroy {
 
     } catch (err: unknown) {
       this.uploadError.set(err instanceof Error ? err.message : 'Grading failed');
+      this.toastService.showError('AI grading failed to start.');
     }
   }
 
@@ -1073,9 +1165,6 @@ export class ExamDetailComponent implements OnInit, OnDestroy {
     });
   }
 
-  /**
-   * Get the processing count for display
-   */
   processingCount = computed(() => {
     return this.submissions().filter(s => s.status === 'processing').length;
   });
@@ -1106,18 +1195,31 @@ export class ExamDetailComponent implements OnInit, OnDestroy {
     return 'poor';
   }
 
+  getScoreColor(): string {
+    const pct = this.getScorePercentage();
+    if (pct >= 80) return 'var(--color-success)';
+    if (pct >= 60) return 'var(--color-primary)';
+    if (pct >= 40) return 'var(--color-warning)';
+    return 'var(--color-error)';
+  }
+
+  viewPdf(url: string): void {
+    window.open(url, '_blank');
+  }
+
   downloadPDF(): void {
     const result = this.currentResult();
     const student = this.selectedStudent();
     const exam = this.exam();
 
-    // Dual logging: Compare PDF data vs DB data
     console.log('📄 PDF Data (currentResult):', result);
     const dbSubmission = this.submissions().find(s => s.student_id === student?.id);
     console.log('🗄️ DB Data (submission.ai_response):', dbSubmission?.ai_response);
 
     if (result && student && exam) {
+      this.toastService.showInfo('Generating report PDF...');
       this.pdfService.generateReport(student, exam, result);
+      this.toastService.showSuccess('Report PDF downloaded!');
     }
   }
 }

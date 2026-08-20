@@ -28,6 +28,7 @@ export class SupabaseService {
     loading = computed(() => this._loading());
 
     constructor() {
+        console.log('🚀 [DEBUG] SupabaseService initialized with lock bypass!');
         this.supabase = createClient(
             environment.supabase.url,
             environment.supabase.anonKey,
@@ -36,7 +37,7 @@ export class SupabaseService {
                     persistSession: true,
                     autoRefreshToken: true,
                     detectSessionInUrl: true,
-                    lock: false as any // Fix for NavigatorLockAcquireTimeoutError
+                    lock: async (name, acquireTimeout, fn) => await fn()
                 }
             }
         );

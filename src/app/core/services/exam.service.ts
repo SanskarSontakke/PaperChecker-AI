@@ -57,6 +57,7 @@ export class ExamService {
 
     /**
      * Fetches a single exam by ID.
+     * Returns null if no matching exam exists (rather than throwing).
      * @param id The UUID of the exam
      */
     async getExamById(id: string): Promise<Exam | null> {
@@ -67,6 +68,7 @@ export class ExamService {
             .single();
 
         if (error) {
+            if (error.code === 'PGRST116') return null;
             console.error('Error fetching exam:', error);
             throw error;
         }
@@ -85,7 +87,12 @@ export class ExamService {
                 name: dto.name,
                 date: dto.date,
                 total_marks: dto.total_marks,
-                class_id: dto.class_id
+                class_id: dto.class_id,
+                grading_difficulty: dto.grading_difficulty,
+                handwriting_check: dto.handwriting_check,
+                handwriting_max_marks: dto.handwriting_max_marks,
+                grammar_check: dto.grammar_check,
+                grammar_max_marks: dto.grammar_max_marks
             })
             .select()
             .single();
@@ -100,10 +107,11 @@ export class ExamService {
 
     /**
      * Uploads a question paper PDF for an exam.
-     * Updates the exam record with the public URL of the uploaded file.
+     * Stores the storage path (not a public URL) on the exam record — the bucket
+     * is private and access is brokered through RLS/the edge function.
      * @param examId The UUID of the exam
      * @param file The PDF file
-     * @returns The public URL of the uploaded file
+     * @returns The storage path of the uploaded file
      */
     async uploadQuestionPaper(examId: string, file: File): Promise<string> {
         const path = `question-papers/${examId}/${file.name}`;
@@ -117,25 +125,21 @@ export class ExamService {
             throw uploadError;
         }
 
-        const { data: { publicUrl } } = this.supabase.client.storage
-            .from('exam-files')
-            .getPublicUrl(path);
-
-        // Update exam with the URL
         await this.supabase.client
             .from('exams')
-            .update({ question_paper_url: publicUrl })
+            .update({ question_paper_url: path })
             .eq('id', examId);
 
-        return publicUrl;
+        return path;
     }
 
     /**
      * Uploads an answer key PDF for an exam.
-     * Updates the exam record with the public URL of the uploaded file.
+     * Stores the storage path (not a public URL) on the exam record — the edge
+     * function downloads it directly via the service-role client for grading.
      * @param examId The UUID of the exam
      * @param file The PDF file
-     * @returns The public URL of the uploaded file
+     * @returns The storage path of the uploaded file
      */
     async uploadAnswerKey(examId: string, file: File): Promise<string> {
         const path = `answer-keys/${examId}/${file.name}`;
@@ -149,17 +153,12 @@ export class ExamService {
             throw uploadError;
         }
 
-        const { data: { publicUrl } } = this.supabase.client.storage
-            .from('exam-files')
-            .getPublicUrl(path);
-
-        // Update exam with the URL
         await this.supabase.client
             .from('exams')
-            .update({ answer_key_url: publicUrl })
+            .update({ answer_key_url: path })
             .eq('id', examId);
 
-        return publicUrl;
+        return path;
     }
 
     /**

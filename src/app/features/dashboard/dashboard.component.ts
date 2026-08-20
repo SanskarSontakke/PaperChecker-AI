@@ -2,21 +2,28 @@ import { Component, inject, signal, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
+import { LucideAngularModule } from 'lucide-angular';
 import { SupabaseService } from '../../core/services/supabase.service';
 import { ClassService } from '../../core/services/class.service';
+import { ToastService } from '../../core/services/toast.service';
 import { Class, CreateClassDto } from '../../core/models';
+import { AppIcons } from '../../shared/icons';
 
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, RouterLink, FormsModule],
+  imports: [CommonModule, RouterLink, FormsModule, LucideAngularModule],
   template: `
-    <div class="dashboard">
+    <div class="dashboard animate-in">
       <header class="dashboard-header">
         <div>
-          <h1>Welcome, {{ getUserName() }} 👋</h1>
-          <p>Manage your classes and start grading papers</p>
+          <h1>Welcome, {{ getUserName() }}</h1>
+          <p class="subtitle">Manage your classes and start grading papers</p>
         </div>
+        <button class="btn btn-primary" (click)="openCreateModal()">
+          <i-lucide [img]="icons.Plus" [size]="16"></i-lucide>
+          <span>Create Class</span>
+        </button>
       </header>
 
       @if (loading()) {
@@ -26,7 +33,9 @@ import { Class, CreateClassDto } from '../../core/models';
         </div>
       } @else if (classes().length === 0) {
         <div class="empty-state card">
-          <div class="empty-state-icon">📚</div>
+          <div class="empty-icon-well">
+            <i-lucide [img]="icons.BookOpen" [size]="36" class="empty-state-icon"></i-lucide>
+          </div>
           <h4>No classes yet</h4>
           <p>Create your first class to start managing exams and grading papers</p>
           <button class="btn btn-primary" (click)="openCreateModal()">
@@ -34,32 +43,40 @@ import { Class, CreateClassDto } from '../../core/models';
           </button>
         </div>
       } @else {
-        <div class="grid grid-cols-3">
+        <div class="grid-layout">
           @for (cls of classes(); track cls.id) {
             <a [routerLink]="['/class', cls.id]" class="class-card card">
               <div class="class-card-header">
-                <span class="class-icon">📚</span>
-                <button 
+                <div class="class-icon-well">
+                  <i-lucide [img]="icons.BookOpen" [size]="20" class="class-icon"></i-lucide>
+                </div>
+                <button
                   class="btn btn-icon delete-btn"
-                  (click)="confirmDelete(cls, $event)">
-                  🗑️
+                  (click)="confirmDelete(cls, $event)"
+                  title="Delete Class">
+                  <i-lucide [img]="icons.Trash2" [size]="14"></i-lucide>
                 </button>
               </div>
-              <h3>{{ cls.name }}</h3>
-              @if (cls.division) {
-                <span class="class-division">{{ cls.division }}</span>
-              }
+              
+              <div class="class-card-body">
+                <h3>{{ cls.name }}</h3>
+                @if (cls.division) {
+                  <span class="class-division">{{ cls.division }}</span>
+                }
+              </div>
+              
               <div class="class-stats">
-                <span>👥 {{ cls.student_count || 0 }} students</span>
+                <i-lucide [img]="icons.Users" [size]="14"></i-lucide>
+                <span>{{ cls.student_count || 0 }} students</span>
               </div>
             </a>
           }
         </div>
       }
 
-      <!-- Floating Action Button -->
-      <button class="btn btn-fab" (click)="openCreateModal()" title="Create Class">
-        +
+      <!-- Floating Action Button for mobile -->
+      <button class="btn btn-fab mobile-fab" (click)="openCreateModal()" title="Create Class">
+        <i-lucide [img]="icons.Plus" [size]="20"></i-lucide>
       </button>
 
       <!-- Create Class Modal -->
@@ -68,7 +85,9 @@ import { Class, CreateClassDto } from '../../core/models';
           <div class="modal" (click)="$event.stopPropagation()">
             <div class="modal-header">
               <h3>Create New Class</h3>
-              <button class="btn btn-icon" (click)="closeCreateModal()">✕</button>
+              <button class="btn btn-icon" (click)="closeCreateModal()">
+                <i-lucide [img]="icons.X" [size]="16"></i-lucide>
+              </button>
             </div>
             <div class="modal-body">
               <form (ngSubmit)="createClass()">
@@ -80,7 +99,7 @@ import { Class, CreateClassDto } from '../../core/models';
                     class="input"
                     [(ngModel)]="newClass.name"
                     name="name"
-                    placeholder="e.g., Class 10"
+                    placeholder="e.g., Mathematics 10"
                     required>
                 </div>
                 <div class="form-group">
@@ -91,11 +110,14 @@ import { Class, CreateClassDto } from '../../core/models';
                     class="input"
                     [(ngModel)]="newClass.division"
                     name="division"
-                    placeholder="e.g., A, B, Science">
+                    placeholder="e.g., Section A, Science">
                 </div>
               </form>
               @if (error()) {
-                <div class="error-message">{{ error() }}</div>
+                <div class="error-message">
+                  <i-lucide [img]="icons.CircleAlert" [size]="14"></i-lucide>
+                  <span>{{ error() }}</span>
+                </div>
               }
             </div>
             <div class="modal-footer">
@@ -105,10 +127,10 @@ import { Class, CreateClassDto } from '../../core/models';
                 (click)="createClass()"
                 [disabled]="creating() || !newClass.name">
                 @if (creating()) {
-                  <div class="spinner" style="width: 16px; height: 16px; border-width: 2px;"></div>
-                  Creating...
+                  <div class="spinner" style="width: 14px; height: 14px; border-width: 2px;"></div>
+                  <span>Creating...</span>
                 } @else {
-                  Create Class
+                  <span>Create Class</span>
                 }
               </button>
             </div>
@@ -122,11 +144,16 @@ import { Class, CreateClassDto } from '../../core/models';
           <div class="modal" (click)="$event.stopPropagation()">
             <div class="modal-header">
               <h3>Delete Class</h3>
-              <button class="btn btn-icon" (click)="classToDelete.set(null)">✕</button>
+              <button class="btn btn-icon" (click)="classToDelete.set(null)">
+                <i-lucide [img]="icons.X" [size]="16"></i-lucide>
+              </button>
             </div>
             <div class="modal-body">
               <p>Are you sure you want to delete <strong>{{ classToDelete()?.name }}</strong>?</p>
-              <p class="warning-text">⚠️ This will permanently delete all students, exams, and grading data for this class.</p>
+              <div class="warning-text">
+                <i-lucide [img]="icons.TriangleAlert" [size]="16"></i-lucide>
+                <span>This will permanently delete all students, exams, and grading data for this class. This action cannot be undone.</span>
+              </div>
             </div>
             <div class="modal-footer">
               <button class="btn btn-secondary" (click)="classToDelete.set(null)">Cancel</button>
@@ -135,10 +162,10 @@ import { Class, CreateClassDto } from '../../core/models';
                 (click)="deleteClass()"
                 [disabled]="deleting()">
                 @if (deleting()) {
-                  <div class="spinner" style="width: 16px; height: 16px; border-width: 2px;"></div>
-                  Deleting...
+                  <div class="spinner" style="width: 14px; height: 14px; border-width: 2px;"></div>
+                  <span>Deleting...</span>
                 } @else {
-                  Delete Class
+                  <span>Delete Class</span>
                 }
               </button>
             </div>
@@ -148,16 +175,36 @@ import { Class, CreateClassDto } from '../../core/models';
     </div>
   `,
   styles: [`
-    .dashboard-header {
-      margin-bottom: var(--space-xl);
-      border-bottom: 2px solid var(--color-border);
-      padding-bottom: var(--space-lg);
+    .dashboard {
+      padding: 0;
+      max-width: 1200px;
+      margin: 0 auto;
     }
 
-    .dashboard-header h1 {
-      margin-bottom: var(--space-xs);
-      font-weight: 900;
-      text-transform: uppercase;
+    .animate-in {
+      animation: fadeIn var(--transition-base) forwards;
+    }
+
+    .dashboard-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: var(--space-xl);
+      border-bottom: 1px solid var(--color-divider);
+      padding-bottom: var(--space-md);
+      
+      h1 {
+        margin-bottom: var(--space-xs);
+        font-weight: 700;
+        font-size: var(--font-size-2xl);
+        letter-spacing: -0.02em;
+      }
+      
+      .subtitle {
+        color: var(--color-text-secondary);
+        font-size: var(--font-size-sm);
+        margin: 0;
+      }
     }
 
     .loading-container {
@@ -167,44 +214,36 @@ import { Class, CreateClassDto } from '../../core/models';
       justify-content: center;
       padding: var(--space-2xl);
       gap: var(--space-md);
-      border: 2px dashed var(--color-border);
+      color: var(--color-text-secondary);
     }
 
-    .grid {
+    // Grid Layout (Apple-style uniform spacing)
+    .grid-layout {
       display: grid;
       gap: var(--space-lg);
-      grid-template-columns: repeat(3, 1fr);
-    }
-
-    @media (max-width: 1024px) {
-      .grid { grid-template-columns: repeat(2, 1fr); }
-    }
-
-    @media (max-width: 640px) {
-      .grid { grid-template-columns: 1fr; }
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
     }
 
     .class-card {
       text-decoration: none;
       cursor: pointer;
-      border: 2px solid var(--color-border);
-      padding: var(--space-lg);
-      background: var(--color-bg-base);
       display: flex;
       flex-direction: column;
-      gap: var(--space-sm);
-      transition: all 0.1s;
+      gap: var(--space-md);
+      background-color: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-xl);
+      padding: var(--space-lg);
+      transition: background var(--transition-base), border-color var(--transition-base), box-shadow var(--transition-base), transform var(--transition-base);
 
       &:hover {
-        background: var(--color-text-primary);
-        color: var(--color-bg-base);
+        border-color: var(--color-border-hover);
+        background-color: rgba(255, 255, 255, 0.04);
+        box-shadow: var(--shadow-md);
+        transform: scale(1.015);
         
-        h3, .class-stats, .class-icon, .class-division {
-          color: var(--color-bg-base);
-        }
-        
-        .class-division {
-          border-color: var(--color-bg-base);
+        .delete-btn {
+          opacity: 1;
         }
       }
     }
@@ -213,88 +252,134 @@ import { Class, CreateClassDto } from '../../core/models';
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: var(--space-sm);
     }
 
-    .class-icon {
-      font-size: 2rem;
+    .class-icon-well {
+      width: 40px;
+      height: 40px;
+      background-color: var(--color-primary-bg);
+      border-radius: var(--radius-md);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--color-primary);
     }
 
     .delete-btn {
-      opacity: 0.5;
-      color: var(--color-error);
-      border: 2px solid transparent;
-      
+      opacity: 0;
+      color: var(--color-text-muted);
+      transition: opacity var(--transition-fast), color var(--transition-fast), background-color var(--transition-fast);
+
       &:hover {
-        opacity: 1;
-        border-color: var(--color-error);
-        background: rgba(239, 68, 68, 0.1);
+        color: var(--color-error);
+        background-color: var(--color-error-bg);
       }
     }
 
-    .class-card:hover .delete-btn {
-      opacity: 1;
-    }
-
-    .class-card h3 {
-      margin: 0;
-      font-weight: 800;
-      text-transform: uppercase;
+    .class-card-body {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-xs);
+      
+      h3 {
+        margin: 0;
+        font-weight: 700;
+        font-size: var(--font-size-lg);
+        color: var(--color-text-primary);
+      }
     }
 
     .class-division {
       display: inline-block;
-      padding: 4px 12px;
-      border: 2px solid var(--color-border);
+      padding: 2px 10px;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-full);
+      background: rgba(255, 255, 255, 0.04);
       font-size: var(--font-size-xs);
-      font-weight: 800;
-      text-transform: uppercase;
+      font-weight: 600;
+      color: var(--color-text-secondary);
       align-self: flex-start;
     }
 
     .class-stats {
+      display: flex;
+      align-items: center;
+      gap: var(--space-xs);
       font-size: var(--font-size-sm);
-      font-weight: 600;
-      color: var(--color-text-primary);
+      font-weight: 500;
+      color: var(--color-text-secondary);
       margin-top: auto;
       padding-top: var(--space-sm);
-      border-top: 1px solid var(--color-border);
+      border-top: 1px solid var(--color-divider);
     }
 
-    .empty-state {
-      text-align: center;
-      padding: var(--space-3xl) var(--space-xl);
-      border: 2px solid var(--color-border);
+    // Empty state illustrations
+    .empty-icon-well {
+      width: 64px;
+      height: 64px;
+      background-color: rgba(255, 255, 255, 0.04);
+      border-radius: var(--radius-xl);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--color-text-muted);
+      margin-bottom: var(--space-sm);
     }
 
-    .empty-state-icon {
-      font-size: 3rem;
-      margin-bottom: var(--space-md);
+    .warning-text {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--space-sm);
+      margin-top: var(--space-md);
+      padding: var(--space-md);
+      background: var(--color-error-bg);
+      border: 1px solid rgba(255, 69, 58, 0.2);
+      border-radius: var(--radius-md);
+      color: var(--color-error);
+      font-weight: 500;
+      font-size: var(--font-size-sm);
+      
+      span {
+        line-height: 1.4;
+      }
     }
 
     .error-message {
       margin-top: var(--space-md);
-      padding: var(--space-md);
-      border: 2px solid var(--color-error);
+      padding: 10px 14px;
+      background: var(--color-error-bg);
+      border: 1px solid rgba(255, 69, 58, 0.2);
+      border-radius: var(--radius-md);
       color: var(--color-error);
-      font-weight: 800;
+      font-weight: 500;
       font-size: var(--font-size-sm);
+      display: flex;
+      align-items: center;
+      gap: var(--space-sm);
     }
 
-    .warning-text {
-      margin-top: var(--space-md);
-      padding: var(--space-md);
-      border: 2px solid var(--color-warning);
-      color: var(--color-warning);
-      font-weight: 800;
-      font-size: var(--font-size-sm);
+    .mobile-fab {
+      display: none;
     }
 
+    @media (max-width: 768px) {
+      .dashboard-header {
+        .btn-primary {
+          display: none; // Hide top header button on mobile, use FAB
+        }
+      }
+      .mobile-fab {
+        display: flex;
+      }
+    }
   `]
 })
 export class DashboardComponent implements OnInit {
   private supabase = inject(SupabaseService);
   private classService = inject(ClassService);
+  private toastService = inject(ToastService);
+
+  readonly icons = AppIcons;
 
   classes = signal<Class[]>([]);
   loading = signal(true);
@@ -348,6 +433,7 @@ export class DashboardComponent implements OnInit {
     try {
       const created = await this.classService.createClass(this.newClass);
       this.classes.update(classes => [created, ...classes]);
+      this.toastService.showSuccess(`Class "${created.name}" created successfully!`);
       this.closeCreateModal();
     } catch (err: unknown) {
       this.error.set(err instanceof Error ? err.message : 'Failed to create class');
@@ -371,9 +457,11 @@ export class DashboardComponent implements OnInit {
     try {
       await this.classService.deleteClass(cls.id);
       this.classes.update(classes => classes.filter(c => c.id !== cls.id));
+      this.toastService.showSuccess(`Class "${cls.name}" deleted successfully!`);
       this.classToDelete.set(null);
     } catch (err) {
       console.error('Error deleting class:', err);
+      this.toastService.showError('Failed to delete class.');
     } finally {
       this.deleting.set(false);
     }
